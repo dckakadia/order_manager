@@ -5,24 +5,29 @@ on:
     branches:
       - master
 
+# Never run two deploys against the server at the same time
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 jobs:
   test:
     name: Run Tests
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
-        
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          
+
       - name: Install Dependencies
         working-directory: ./backend
         run: npm ci
-        
+
       - name: Run API Tests
         working-directory: ./backend
         env:
@@ -34,42 +39,48 @@ jobs:
     runs-on: ubuntu-latest
     needs: test # Only run if tests pass
     if: github.ref == 'refs/heads/master'
-    
+
     steps:
       - name: SSH Deploy
         uses: appleboy/ssh-action@v1.0.3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USERNAME }}
-          password: ${{ secrets.SSH_PASSWORD }}
-          envs: GITHUB_TOKEN
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          command_timeout: 15m
+          # This repository is public, so never send server logs to outside services.
           script: |
+            set -eo pipefail
             cd ~/order_manager
-            
+
+            echo "Backing up database..."
+            mkdir -p ~/order_manager_predeploy && chmod 700 ~/order_manager_predeploy
+            DUMP=~/order_manager_predeploy/db_$(date +%Y%m%d_%H%M%S).dump
+            (cd backend && node -e 'require("dotenv").config({quiet:true});const u=new URL(process.env.DATABASE_URL);u.search="";process.exit(require("child_process").spawnSync("pg_dump",["-Fc","-f",process.argv[1],u.toString()],{stdio:"inherit"}).status??1)' "$DUMP")
+            ls -t ~/order_manager_predeploy/db_*.dump | tail -n +11 | xargs -r rm --
+
             echo "Pulling latest code from GitHub..."
             git fetch origin
             git reset --hard origin/master
-            
+
             echo "Installing Backend Dependencies..."
             cd backend
-            npm install
-            
+            npm install --no-audit --no-fund
+
             echo "Updating Database Schema..."
-            npx prisma db push --accept-data-loss
-            
+            # No --accept-data-loss: a schema change that would delete data stops the deploy
+            npx prisma db push
+
             echo "Building Frontend..."
             cd ../frontend
-            npm install
+            npm install --no-audit --no-fund
             npm run build
-            cd ../backend
-            
+
             echo "Restarting PM2 Service..."
-            pm2 restart order_manager
-            
-            echo "Fetching PM2 Logs for debugging..."
-            pm2 logs order_manager --lines 100 --nostream > pm2_error.log
-            curl -d "$(tail -n 80 pm2_error.log)" https://ntfy.sh/dckakadia_debug_logs
-            
+            pm2 restart order-manager --silent
+
+            echo "Checking health..."
+            curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-connrefused http://localhost:3001/health
+
+            echo
             echo "Deployment Completed Successfully!"
