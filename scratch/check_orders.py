@@ -1,9 +1,10 @@
+import os
 import paramiko
 import sys
 
 client = paramiko.SSHClient()
 client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-client.connect('116.74.77.22', username='dckakadia', password='Devin@404404')
+client.connect('116.74.77.22', username='dckakadia', password=os.environ['SSH_PASSWORD'])
 
 # Check recent orders in the database
 check_script = """

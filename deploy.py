@@ -201,7 +201,7 @@ def main():
     
     server_ip = '116.74.77.22'
     username = 'dckakadia'
-    password = 'Devin@404404'
+    password = os.environ['SSH_PASSWORD']
     remote_project_dir = '/home/dckakadia/order_manager'
     
     try:

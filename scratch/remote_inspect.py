@@ -1,8 +1,9 @@
+import os
 import paramiko
 
 host = '116.74.77.22'
 user = 'dckakadia'
-passwd = 'Devin@404404'
+passwd = os.environ['SSH_PASSWORD']
 
 commands = [
     'echo ---NGINX-ROOT---',

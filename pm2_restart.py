@@ -1,9 +1,10 @@
+import os
 import paramiko
 import sys
 
 server_ip = '116.74.77.22'
 username = 'dckakadia'
-password = 'Devin@404404'
+password = os.environ['SSH_PASSWORD']
 
 try:
     print(f"Connecting to {server_ip} as {username}...")
