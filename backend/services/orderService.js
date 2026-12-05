@@ -54,7 +54,17 @@ const getOrders = async (page = 1, limit = 20, includeDeleted = false, filters =
     skip,
     take: limit,
     orderBy: { createdAt: 'desc' },
-    include: { customer: true, item: true, attachments: true }
+    include: {
+      customer: true,
+      item: true,
+      attachments: true,
+      statusHistory: {
+        where: { newStatus: 'Delivered' },
+        orderBy: { timestamp: 'desc' },
+        take: 1,
+        select: { timestamp: true }
+      }
+    }
   });
 
   const total = await prisma.order.count({

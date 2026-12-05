@@ -1,0 +1,172 @@
+.report-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.report-tab {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: white;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.report-tab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+}
+
+.report-tab-count {
+  margin-left: 0.4rem;
+  opacity: 0.7;
+}
+
+.report-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.report-filter-grid label {
+  margin: 0;
+  min-width: 0;
+  text-align: left;
+}
+
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.report-actions .btn {
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+}
+
+.report-muted {
+  color: var(--text-light);
+  font-size: 0.8rem;
+}
+
+.report-breakdown {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.report-bar-row {
+  display: block;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 0.25rem 0;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.report-bar-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.report-bar-head span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.report-bar-track {
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: #eef1f8;
+}
+
+.report-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--secondary);
+}
+
+/* Phones get cards; wider screens and printouts get the full table. */
+.report-cards {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.report-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.85rem;
+  text-align: left;
+  font-size: 0.875rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.report-card-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.report-table-view {
+  display: none;
+}
+
+.report-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+  font-weight: 700;
+}
+
+@media (min-width: 768px) {
+  .report-cards {
+    display: none;
+  }
+
+  .report-table-view {
+    display: block;
+  }
+
+  .report-total {
+    display: none;
+  }
+}
+
+.report-overdue {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.badge-cancelled {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+@media print {
+  .report-cards,
+  .report-total {
+    display: none !important;
+  }
+
+  .report-table-view {
+    display: block !important;
+  }
+}
