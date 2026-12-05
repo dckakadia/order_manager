@@ -4,6 +4,7 @@
  */
 
 const { PrismaClient } = require('@prisma/client');
+const { redact } = require('../utils/auditUtils');
 const prisma = new PrismaClient();
 
 // Wrap endpoints to log audit trail
@@ -16,7 +17,7 @@ const auditLog = async (userId, username, action, resource, resourceId, changes 
         action,
         resource,
         resourceId,
-        changes: changes ? JSON.stringify(changes) : null,
+        changes: changes ? JSON.stringify(redact(changes)) : null,
         status,
         errorMsg,
         ipAddress: req ? req.ip || req.connection.remoteAddress : null,

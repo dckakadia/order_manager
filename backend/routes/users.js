@@ -2,8 +2,31 @@ const express = require('express');
 const { body, param, validationResult } = require('express-validator');
 const { authMiddleware, requireRole } = require('../middleware/authUtils');
 const userService = require('../services/userService');
+const { snapshot, diffFields } = require('../utils/auditUtils');
 
 const router = express.Router();
+
+const findUser = (id) => snapshot(() => userService.getUserWithPermissions(id));
+
+// e.g. { sales: 'view, edit', report: 'none' } — a compact form that can be diffed per page.
+const summarizePermissions = (user) => Object.fromEntries(
+  (user?.pagePermissions || []).map(p => [
+    p.page,
+    [p.canView && 'view', p.canEdit && 'edit', p.canDelete && 'delete'].filter(Boolean).join(', ') || 'none'
+  ])
+);
+
+const describeUserUpdate = (before, after, body) => {
+  const oldPerms = summarizePermissions(before);
+  const newPerms = summarizePermissions(after);
+  const changed = diffFields(before, after, ['username', 'role', 'isActive']);
+  if (before) {
+    for (const [page, to] of Object.entries(diffFields(oldPerms, newPerms, Object.keys(newPerms)))) {
+      changed[`permissions: ${page}`] = to;
+    }
+  }
+  return { username: after.username, changed, ...(body.pin ? { pinChanged: true } : {}) };
+};
 
 router.get('/', authMiddleware, requireRole(['ADMIN']), async (req, res) => {
   try {
@@ -37,7 +60,7 @@ router.post('/', authMiddleware, requireRole(['ADMIN']), [
   try {
     const user = await userService.createUser(req.body);
 
-    if (req.auditLog) await req.auditLog('CREATE_USER', 'User', user.id, { role: user.role }, 'success');
+    if (req.auditLog) await req.auditLog('CREATE_USER', 'User', user.id, { username: user.username, role: user.role }, 'success');
 
     const io = req.app.get('io');
     if (io) io.emit('users_updated');
@@ -65,9 +88,10 @@ router.put('/:id', authMiddleware, requireRole(['ADMIN']), [
     return res.status(400).json({ success: false, errors: errors.array() });
   }
   try {
+    const before = await findUser(req.params.id);
     const user = await userService.updateUser(req.params.id, req.body);
 
-    if (req.auditLog) await req.auditLog('UPDATE_USER', 'User', parseInt(req.params.id), { role: req.body.role }, 'success');
+    if (req.auditLog) await req.auditLog('UPDATE_USER', 'User', parseInt(req.params.id), describeUserUpdate(before, user, req.body), 'success');
 
     const io = req.app.get('io');
     if (io) io.emit('users_updated');
@@ -89,9 +113,10 @@ router.delete('/:id', authMiddleware, requireRole(['ADMIN']), [param('id').isInt
     return res.status(400).json({ success: false, errors: errors.array() });
   }
   try {
+    const before = await findUser(req.params.id);
     await userService.deleteUser(req.params.id, req.user.id);
 
-    if (req.auditLog) await req.auditLog('DELETE_USER', 'User', parseInt(req.params.id), null, 'success');
+    if (req.auditLog) await req.auditLog('DELETE_USER', 'User', parseInt(req.params.id), before && { username: before.username, role: before.role }, 'success');
 
     const io = req.app.get('io');
     if (io) io.emit('users_updated');

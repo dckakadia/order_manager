@@ -3,8 +3,14 @@ const { body, validationResult, param } = require('express-validator');
 const { authMiddleware } = require('../middleware/authUtils');
 const { requirePagePermission } = require('../middleware/pagePermission');
 const customerService = require('../services/customerService');
+const { PrismaClient } = require('@prisma/client');
+const { snapshot, diffFields } = require('../utils/auditUtils');
 
 const router = express.Router();
+const prisma = new PrismaClient();
+
+const CUSTOMER_AUDIT_FIELDS = ['name', 'phone', 'email', 'shippingAddress', 'taxNumber'];
+const findCustomer = (id) => snapshot(() => prisma.customer.findUnique({ where: { id: parseInt(id) } }));
 
 // Customer list is also needed by the Sales page to build a new order, not just the Customers page.
 router.get('/', authMiddleware, requirePagePermission(['customers', 'sales'], 'view'), async (req, res) => {
@@ -29,7 +35,7 @@ router.post('/', authMiddleware, requirePagePermission('customers', 'edit'), [
   try {
     const customer = await customerService.createCustomer(req.body);
     
-    if (req.auditLog) await req.auditLog('CREATE_CUSTOMER', 'Customer', customer.id, null, 'success');
+    if (req.auditLog) await req.auditLog('CREATE_CUSTOMER', 'Customer', customer.id, { name: customer.name }, 'success');
     
     const io = req.app.get('io');
     if (io) io.emit('customer_updated');
@@ -62,9 +68,10 @@ router.delete('/:id', authMiddleware, requirePagePermission('customers', 'delete
     return res.status(400).json({ success: false, errors: errors.array() });
   }
   try {
+    const before = await findCustomer(req.params.id);
     await customerService.deleteCustomer(req.params.id);
     
-    if (req.auditLog) await req.auditLog('DELETE_CUSTOMER', 'Customer', parseInt(req.params.id), null, 'success');
+    if (req.auditLog) await req.auditLog('DELETE_CUSTOMER', 'Customer', parseInt(req.params.id), before && { name: before.name, phone: before.phone }, 'success');
     
     const io = req.app.get('io');
     if (io) io.emit('customer_updated');
@@ -88,9 +95,10 @@ router.put('/:id', authMiddleware, requirePagePermission('customers', 'edit'), [
     return res.status(400).json({ success: false, errors: errors.array() });
   }
   try {
+    const before = await findCustomer(req.params.id);
     const customer = await customerService.updateCustomer(req.params.id, req.body);
     
-    if (req.auditLog) await req.auditLog('UPDATE_CUSTOMER', 'Customer', parseInt(req.params.id), null, 'success');
+    if (req.auditLog) await req.auditLog('UPDATE_CUSTOMER', 'Customer', parseInt(req.params.id), { name: customer.name, changed: diffFields(before, customer, CUSTOMER_AUDIT_FIELDS) }, 'success');
     
     const io = req.app.get('io');
     if (io) io.emit('customer_updated');

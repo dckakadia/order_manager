@@ -10,9 +10,13 @@ const { PrismaClient } = require('@prisma/client');
 const sharp = require('sharp');
 const pushService = require('../services/pushService');
 const notificationService = require('../services/notificationService');
+const { snapshot, diffFields } = require('../utils/auditUtils');
 
 const prisma = new PrismaClient();
 const router = express.Router();
+
+const ORDER_AUDIT_FIELDS = ['customerId', 'baseModel', 'variant', 'totalPrice', 'deliveryDate', 'notes', 'faucetPosition', 'sidePanel', 'orderBy'];
+const findOrder = (id) => snapshot(() => prisma.order.findUnique({ where: { id }, include: { customer: true } }));
 
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
@@ -45,7 +49,7 @@ router.post('/', authMiddleware, requirePagePermission('sales', 'edit'), [
   try {
     const order = await orderService.createOrder(req.body, req.user.id);
 
-    if (req.auditLog) await req.auditLog('CREATE_ORDER', 'Order', order.id, { customerId: req.body.customerId, totalPrice: req.body.totalPrice }, 'success');
+    if (req.auditLog) await req.auditLog('CREATE_ORDER', 'Order', order.id, { customer: order.customer?.name, model: req.body.baseModel, totalPrice: req.body.totalPrice }, 'success');
 
     const io = req.app.get('io');
     if (io) {
@@ -129,12 +133,14 @@ router.put('/:id/status', authMiddleware, requirePagePermission(['sales', 'statu
     const { status } = req.body;
 
     if (status === 'Cancelled' && req.user.role !== 'ADMIN') {
+      if (req.auditLog) await req.auditLog('UPDATE_ORDER_STATUS', 'Order', id, { status }, 'failure', 'Only ADMIN can cancel orders');
       return res.status(403).json({ success: false, error: 'Only ADMIN can cancel orders' });
     }
 
+    const before = await findOrder(id);
     const order = await orderService.updateOrderStatus(id, status, req.user.id);
 
-    if (req.auditLog) await req.auditLog('UPDATE_ORDER_STATUS', 'Order', id, { status }, 'success');
+    if (req.auditLog) await req.auditLog('UPDATE_ORDER_STATUS', 'Order', id, { customer: order.customer?.name, changed: { status: { from: before?.status ?? null, to: status } } }, 'success');
     
     const io = req.app.get('io');
     if (io) {
@@ -166,9 +172,10 @@ router.delete('/:id', authMiddleware, requirePagePermission(['sales', 'status', 
   }
   try {
     const id = parseInt(req.params.id);
+    const before = await findOrder(id);
     await orderService.softDeleteOrder(id);
     
-    if (req.auditLog) await req.auditLog('DELETE_ORDER', 'Order', id, null, 'success');
+    if (req.auditLog) await req.auditLog('DELETE_ORDER', 'Order', id, before && { customer: before.customer?.name, model: before.baseModel, totalPrice: before.totalPrice, status: before.status }, 'success');
     
     const io = req.app.get('io');
     if (io) {
@@ -190,9 +197,10 @@ router.put('/:id', authMiddleware, requirePagePermission(['sales', 'status', 'de
   }
   try {
     const id = parseInt(req.params.id);
+    const before = await findOrder(id);
     const order = await orderService.updateOrder(id, req.body);
     
-    if (req.auditLog) await req.auditLog('UPDATE_ORDER', 'Order', id, { totalPrice: req.body.totalPrice }, 'success');
+    if (req.auditLog) await req.auditLog('UPDATE_ORDER', 'Order', id, { customer: order.customer?.name, changed: diffFields(before, order, ORDER_AUDIT_FIELDS) }, 'success');
     
     const io = req.app.get('io');
     if (io) {
@@ -284,9 +292,12 @@ router.post('/:id/attachments', authMiddleware, upload.single('photo'), async (r
       }
     });
 
+    if (req.auditLog) await req.auditLog('ADD_ORDER_PHOTO', 'Order', orderId, { fileName: originalname, photoType }, 'success');
+
     res.json({ success: true, data: attachment });
   } catch (error) {
     console.error('Upload attachment error:', error);
+    if (req.auditLog) await req.auditLog('ADD_ORDER_PHOTO', 'Order', parseInt(req.params.id) || null, null, 'failure', error.message);
     res.status(500).json({ success: false, error: 'Failed to upload photo' });
   }
 });
@@ -295,6 +306,7 @@ router.post('/:id/attachments', authMiddleware, upload.single('photo'), async (r
 router.delete('/:id/attachments/:attachmentId', authMiddleware, async (req, res) => {
   try {
     if (req.user && req.user.username === 'sunil') {
+      if (req.auditLog) await req.auditLog('DELETE_ORDER_PHOTO', 'Order', parseInt(req.params.id) || null, null, 'failure', 'Not allowed to delete photos');
       return res.status(403).json({ success: false, error: 'You do not have permission to delete photos' });
     }
     
@@ -324,9 +336,12 @@ router.delete('/:id/attachments/:attachmentId', authMiddleware, async (req, res)
       fs.unlinkSync(thumbAbsolutePath);
     }
 
+    if (req.auditLog) await req.auditLog('DELETE_ORDER_PHOTO', 'Order', attachment.orderId, { fileName: attachment.fileName }, 'success');
+
     res.json({ success: true });
   } catch (error) {
     console.error('Delete attachment error:', error);
+    if (req.auditLog) await req.auditLog('DELETE_ORDER_PHOTO', 'Order', parseInt(req.params.id) || null, null, 'failure', error.message);
     res.status(500).json({ success: false, error: 'Failed to delete attachment' });
   }
 });

@@ -31,11 +31,19 @@ router.post('/login', loginLimiter, [
   try {
     const user = await prisma.user.findUnique({ where: { username } });
     if (!user || !user.isActive) {
+      if (req.auditLog) {
+        req.user = { username };
+        await req.auditLog('LOGIN', 'User', user?.id ?? null, null, 'failure', user ? 'Account is disabled' : 'Unknown username');
+      }
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
 
     const pinMatch = await bcrypt.compare(pin, user.pin);
     if (!pinMatch) {
+      if (req.auditLog) {
+        req.user = { username };
+        await req.auditLog('LOGIN', 'User', user.id, null, 'failure', 'Wrong PIN');
+      }
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
 
@@ -48,6 +56,7 @@ router.post('/login', loginLimiter, [
     setAuthCookie(res, token, user.role);
 
     if (req.auditLog) {
+      req.user = { id: user.id, username: user.username, role: user.role };
       await req.auditLog('LOGIN', 'User', user.id, null, 'success');
     }
 
@@ -67,6 +76,15 @@ router.post('/login', loginLimiter, [
 
 router.post('/logout', async (req, res) => {
   try {
+    // This route has no authMiddleware (logout must always succeed), so identify the user here.
+    const token = req.cookies?.auth_token || req.headers.authorization?.split(' ')[1];
+    if (token) {
+      try {
+        req.user = jwt.verify(token, JWT_SECRET);
+      } catch {
+        // Expired or invalid token — nothing to attribute the logout to
+      }
+    }
     clearAuthCookie(res);
     if (req.user && req.auditLog) {
       await req.auditLog('LOGOUT', 'User', req.user.id, null, 'success');

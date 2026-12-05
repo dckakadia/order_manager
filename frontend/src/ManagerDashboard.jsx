@@ -5,6 +5,7 @@ import config from './config';
 import { apiFetch } from './apiUtils';
 import { STORAGE_KEYS } from './constants';
 import UserManagement from './UserManagement';
+import AuditLogs from './AuditLogs';
 
 export default function ManagerDashboard() {
   const [lastBackup, setLastBackup] = useState(null);
@@ -301,6 +302,14 @@ export default function ManagerDashboard() {
         <div style={{ marginTop: '1rem' }}>
           <h2 style={{ marginBottom: '1.5rem' }}>User Management</h2>
           <UserManagement />
+        </div>
+      )}
+
+      {/* Audit Logs */}
+      {isAdmin && (
+        <div className="no-print" style={{ marginTop: '1rem', minWidth: 0 }}>
+          <h2 style={{ marginBottom: '1.5rem' }}>Audit Logs</h2>
+          <AuditLogs />
         </div>
       )}
 

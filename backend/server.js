@@ -17,6 +17,7 @@ const backupRoutes = require('./routes/backup');
 const deviceRoutes = require('./routes/devices');
 const userRoutes = require('./routes/users');
 const notificationRoutes = require('./routes/notifications');
+const auditLogRoutes = require('./routes/auditLogs');
 
 const app = express();
 const server = http.createServer(app);
@@ -35,6 +36,8 @@ const io = new Server(server, {
   }
 });
 app.set('io', io);
+// Nginx on the same host proxies to us — trust its X-Forwarded-For so audit logs record the real client IP.
+app.set('trust proxy', 'loopback');
 
 app.use(cors({
   origin: ALLOWED_ORIGINS,
@@ -193,6 +196,7 @@ app.use('/api/backup', backupRoutes);
 app.use('/api/devices', deviceRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/audit-logs', auditLogRoutes);
 
 app.get('/api/debug-items', (req, res) => {
   try {

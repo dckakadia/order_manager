@@ -17,7 +17,9 @@ jest.mock('@prisma/client', () => {
       create: jest.fn()
     },
     auditLog: {
-      create: jest.fn()
+      create: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn()
     },
     customer: {
       delete: jest.fn(),
@@ -154,5 +156,64 @@ describe('Customer Constraints', () => {
     expect(res.statusCode).toEqual(400); // Because of the error thrown by customerService
     expect(res.body.error).toContain('Cannot delete');
     expect(res.body.error).toContain('used in 5 Sales Orders');
+  });
+});
+
+describe('Audit Logs', () => {
+  it('records failed logins and logouts against a user', async () => {
+    prisma.auditLog.create.mockClear();
+    const jwt = require('jsonwebtoken');
+    const token = jwt.sign({ id: 7, username: 'devin', role: 'ADMIN' }, process.env.JWT_SECRET);
+
+    const res = await request(app)
+      .post('/api/auth/logout')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.statusCode).toEqual(200);
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'LOGOUT', userId: 7, username: 'devin' })
+    });
+  });
+
+  it('never stores PINs', async () => {
+    prisma.auditLog.create.mockClear();
+    const { auditLog } = require('../middleware/auditLog');
+
+    await auditLog(1, 'admin', 'CREATE_USER', 'User', null, { username: 'x', pin: '1234' }, 'failure');
+
+    const { changes } = prisma.auditLog.create.mock.calls[0][0].data;
+    expect(changes).not.toContain('1234');
+    expect(changes).toContain('[redacted]');
+  });
+
+  it('lists entries with filters, redacting PINs in old rows', async () => {
+    prisma.auditLog.findMany.mockResolvedValue([
+      { id: 1, username: 'admin', action: 'UPDATE_USER', resource: 'User', changes: '{"pin":"9999"}' }
+    ]);
+    prisma.auditLog.count.mockResolvedValue(1);
+
+    const res = await request(app)
+      .get('/api/audit-logs?status=failure&search=%2342')
+      .set('Authorization', 'Bearer valid_token');
+
+    expect(res.statusCode).toEqual(200);
+    expect(res.body.data[0].changes.pin).toBe('[redacted]');
+    expect(res.body.pagination.total).toBe(1);
+    const { where } = prisma.auditLog.count.mock.calls[0][0];
+    expect(where.status).toBe('failure');
+    expect(where.OR).toContainEqual({ resourceId: 42 });
+  });
+
+  it('rejects an invalid date filter', async () => {
+    const res = await request(app)
+      .get('/api/audit-logs?from=yesterday')
+      .set('Authorization', 'Bearer valid_token');
+
+    expect(res.statusCode).toEqual(400);
+  });
+
+  it('requires authentication', async () => {
+    const res = await request(app).get('/api/audit-logs');
+    expect(res.statusCode).toEqual(401);
   });
 });

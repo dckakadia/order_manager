@@ -3,6 +3,7 @@ const { body, validationResult, param } = require('express-validator');
 const { authMiddleware } = require('../middleware/authUtils');
 const { requirePagePermission } = require('../middleware/pagePermission');
 const itemService = require('../services/itemService');
+const { diffFields } = require('../utils/auditUtils');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -10,6 +11,8 @@ const { PrismaClient } = require('@prisma/client');
 
 const prisma = new PrismaClient();
 const router = express.Router();
+
+const ITEM_AUDIT_FIELDS = ['category', 'name', 'price', 'silverPrice', 'goldPrice', 'platinumPrice', 'titaniumPrice', 'photo_filename'];
 
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
@@ -65,7 +68,7 @@ router.post('/', authMiddleware, requirePagePermission('items', 'edit'), upload.
     }
     const item = await itemService.createItem(req.body);
     
-    if (req.auditLog) await req.auditLog('CREATE_ITEM', 'Item', item.id, null, 'success');
+    if (req.auditLog) await req.auditLog('CREATE_ITEM', 'Item', item.id, { name: item.name, category: item.category, price: item.price }, 'success');
     
     const io = req.app.get('io');
     if (io) io.emit('item_updated');
@@ -108,7 +111,7 @@ router.delete('/:id', authMiddleware, requirePagePermission('items', 'delete'), 
       }
     }
     
-    if (req.auditLog) await req.auditLog('DELETE_ITEM', 'Item', parseInt(req.params.id), null, 'success');
+    if (req.auditLog) await req.auditLog('DELETE_ITEM', 'Item', parseInt(req.params.id), deletedItem && { name: deletedItem.name, price: deletedItem.price }, 'success');
     
     const io = req.app.get('io');
     if (io) io.emit('item_updated');
@@ -150,7 +153,7 @@ router.put('/:id', authMiddleware, requirePagePermission('items', 'edit'), uploa
     }
     const item = await itemService.updateItem(req.params.id, req.body);
     
-    if (req.auditLog) await req.auditLog('UPDATE_ITEM', 'Item', parseInt(req.params.id), null, 'success');
+    if (req.auditLog) await req.auditLog('UPDATE_ITEM', 'Item', parseInt(req.params.id), { name: item.name, changed: diffFields(oldItem, item, ITEM_AUDIT_FIELDS) }, 'success');
     
     const io = req.app.get('io');
     if (io) io.emit('item_updated');
